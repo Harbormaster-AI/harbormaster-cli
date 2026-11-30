@@ -1045,6 +1045,6 @@ async function requireAuthentication() {
             process.exit(0);
         }
 
-        await authentication.authenticateWithGitHub();
+        await harbormaster.authenticateWithGitHub();
     }
 }
