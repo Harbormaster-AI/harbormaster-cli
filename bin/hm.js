@@ -221,20 +221,21 @@ const model = program
 model.hook('preAction', requireAuthentication);
 
 model
-.command('list [hint] [category] [industry]')
-.description('List available models. Use hint, category, and/or industry as filters.')
+.command('list ')
+.description('List available models. Use keyword, category, and/or industry as filters.')
+.option('--keyword <value>', 'a keyword to search by')
 .option('--category <value>', 'limit by a category')
 .option('--industry <value>', 'limit by an industry')
 .option('--output <format>', 'output format (pretty|json)')
 .option('--all', 'print all w/o pagination')
 .option('--page [value], page size with a default of 20')
 .option('--quiet', 'suppress output')
-.action(async function(hint,category,industry, options, command){
-    const filter = hint;
-    category = category ?? 'all';
-    industry = industry ?? 'all';
+.action(async function(options, command){
+    const keyword = command._optionValues.keyword;
+    const category = command._optionValues.category ?? 'all';
+    const industry = command._optionValues.industry ?? 'all';
 
-	harbormaster.listModels(filter, category, industry )
+    harbormaster.listModels(keyword, category, industry )
 		.then(async function(data) {
 
 			var models      = data;
