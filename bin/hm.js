@@ -1,21 +1,25 @@
 #!/usr/bin/env node
 
-const chalk     		= require('chalk');
-const clear   			= require('clear');
-const figlet   			= require('figlet');
-const harbormaster      = require('@system-as-code/sdk');
-
-const inquirer			= require('../lib/inquire');
-var constants 			= require("../lib/constants");
+const chalk     		        = require('chalk');
+const clear   	= require('clear');
+const figlet   	= require('figlet');
+const harbormaster          = require('@system-as-code/sdk');
+const inquirer			    = require('../lib/inquire');
+var constants 			        = require("../lib/constants");
 var output 			    = require("../lib/output");
-const Configstore 		= require('configstore');
+const Configstore 	= require('configstore');
 const conf 				= new Configstore(constants.HARBORMASTER);
-const Table   			= require('cli-table')
-const { version }       = require('../package.json');
-const fs                = require("fs");
-const path              = require("path");
-const { Command }       = require('commander');
+const Table   	= require('cli-table')
+const { version }                   = require('../package.json');
+const fs                       = require("fs");
+const path                          = require("path");
+const { Command }                   = require('commander');
+const readline                 = require("readline");
 
+// -------------------------------------------------
+// Announce the CLI is in use
+// -------------------------------------------------
+process.env.HM_CLI ??= "true";
 
 async function execute(argv) {
 
@@ -65,25 +69,28 @@ config
 .option('--aws <configFile>', 'Config file for AWS parameters to reuse across system generations')
 .option('--git <configFile>', 'Config file for Git parameters to reuse across system generations')
 .option('--docker <configFile>', 'Config file for Docker parameters to reuse across system generations')
-.option('--platform <url>', 'Set the harbormaster platform endpoint. Default is platform.harbormaster.net.')
+.option('--endpoint <url>', 'Set the harbormaster platform endpoint. Default is platform.harbormaster.net.')
 .option('--output <value>', 'Control the format of the output. Available at some command levels.')
 .option('--quiet <value>', 'true/false To control if there should be output. Available some command levels.')
 .action(function(options, command) {
 
-    const platform      = command.opts().platform;
+    const endpoint      = command.opts().endpoint;
     const output        = command.opts().output;
     const quiet         = command.opts().quiet;
 
-    if ( platform ) {
-        conf.set("endpoint", platform );
+    if ( endpoint ) {
+        conf.set("endpoint", endpoint );
+        console.log( "Config for endpoint set to " + endpoint )
     }
 
     if ( output ) {
         conf.set("output", output );
+        console.log( "Config for output set to " + output )
     }
 
     if ( quiet ) {
         conf.set("quiet",  quiet );
+        console.log( "Config for quiet set to " + quiet )
     }
 
 })
@@ -97,7 +104,7 @@ config
         console.log( "_____________________________________________");
         console.log( "Global configuration settings")
         console.log();console.log();
-        output.outputField( "platform_url", conf.get("endpoint") );
+        output.outputField( "endpoint", conf.get("endpoint") );
         output.outputField( "output", conf.get("output") );
         output.outputField( "quiet", conf.get("quiet") );
 
@@ -120,7 +127,7 @@ program
 
 program
 .command('whoami')
-.description('You identity to Harbormaster.')
+.description('Your identity to Harbormaster.')
 .action(function() {
 
     console.log();console.log();
@@ -139,8 +146,8 @@ program
         		    console.log( err )
         		else {
                     const user = result
-                    output.outputField( 'Id', harbormaster.login );
-                    output.outputField( 'Email', harbormaster.notification_email );
+                    output.outputField( 'Id', user.login );
+                    output.outputField( 'Email', user.notification_email );
                     output.outputField( "Platform", harbormaster.endpoint() )
                 }
             }).catch(err => console.log(err));
@@ -155,9 +162,15 @@ program
 // ------------------------------------------------
 
 program
-.command('logon [token] [hostUrl]')
+.command('logon')
 .description('Login if you have a token as a user of a Harbormaster instance.  Logging in is not necessary to use Harbormaster.' )
 .action(async function(token, hostUrl){
+
+    if ( harbormaster.authenticated() == true ) {
+        console.log( "Already authenticated...")
+        return;
+    }
+
 	console.log( chalk.white(
 		    figlet.textSync('System as Code',
                         {   font: 'Slant',
@@ -167,24 +180,19 @@ program
 		)
 	);
 
-	var theToken;
-	if ( token != null ) {
-		theToken = token;
-	}
-	else {
-		var input = await inquirer.askCredentials();		// ask for the token and host Url
-		theToken = input.tokenInput;
-		if ( input.hostUrl != null && input.hostUrl != undefined && input.hostUrl.length != 0 )
-			hostUrl = input.hostUrl;
-		else
-			hostUrl = 'http://localhost';
-	}
-
-	harbormaster.authenticate(theToken, hostUrl)
+	harbormaster.authenticateWithGitHub()
 			.then(function(result,err) {
 				console.log( 'Authorization complete.' );
 			}).catch(err => console.log(err));
 });
+
+program
+    .command('logoff')
+    .description('Log out of the session' )
+    .action(async function(token, hostUrl){
+        harbormaster.logoff();
+        console.log( 'Logging off complete.' );
+    });
 
 
 // ------------------------------------------------
@@ -198,6 +206,10 @@ const model = program
 //  model list with an option hint with
 //  limiters for category and industry
 //------------------------------------------
+// -------------------------------------------------
+// always need authentication for system functions
+// -------------------------------------------------
+model.hook('preAction', requireAuthentication);
 
 model
 .command('list [hint] [category] [industry]')
@@ -227,19 +239,21 @@ model
 			if ( format === 'pretty') {
                 const rows = [];
 				for(var index = 0; index < models.length; index++ ) {
+                    const output = models[index].entities .length > 120
+                        ? models[index].entities .substring(0, 115) + "..."
+                        : models[index].entities ;
 						rows.push(
 								[
-								        models[index].identity?.id ?? "<missing>",
 									    models[index].identity?.name ?? "<missing>",
                                         models[index].metadata.category ?? "<missing>",
                                         models[index].metadata.industry ?? "<missing>",
-                                        models[index].entities ?? "<missing>"
+                                        output ?? "<missing>"
  								]);
 				}
 
 				await output.paginatedTable({
-                    headers: ["Id", "Name", "Category", "Industry", "Entities"],
-                    colWidths: [8, 35, 20, 25, 140],
+                    headers: ["Name", "Category", "Industry", "Entities"],
+                    colWidths: [35, 20, 25, 140],
                     rows: rows,
                     pageSize: command.all ? rows.length : command.page
                 })
@@ -260,7 +274,7 @@ model
 //------------------------------------------
 
 model
-.command('profile <id>')
+.command('profile <model_name>')
 .description('Display details about a specific domain model.')
 .option('--entities', 'Display entities.')
 .option('--enums', 'Display enums.')
@@ -268,11 +282,11 @@ model
 .option('--verbose', 'Display full detail about the model.')
 .option('--output <format>', 'Output format (pretty|json).')
 .option('--quiet', 'Suppress output.')
-.action(async function(id, options, command ){
-	harbormaster.modelProfile(id)
+.action(async function(model_name, options, command ){
+	harbormaster.modelProfile(model_name)
 		.then(async function(data) {
 
-			var profile         = data?.loadedModel?.localModel;
+			var profile         = data?.localModel;
             const entities      = command._optionValues.entities ?? false;
             const enums         = command._optionValues.enum ?? false;
             const valueobjects  = command._optionValues.valueobjects ?? false;
@@ -282,6 +296,11 @@ model
             const quiet         = determineValue( command._optionValues.quiet ?? 'false', 'quiet' );
 
             if( quiet === 'true' || quiet === true) {
+                return;
+            }
+
+            if ( data.success == false ) {
+                console.log( "Failed to load profile for model " + model_name + ". Check the name and spelling." );
                 return;
             }
 
@@ -315,11 +334,7 @@ model
                     console.log();
                     console.log('Entities');
                     console.log('____________________________________________________________')
-                    profile.entities
-                        .split(",")
-                        .sort()
-                        .map(e => e.trim())
-                        .forEach(e => console.log("  " + e));
+                    output.formatOutputAsGrid( profile.entities, 3 )
                 }
 
                 if ( enums || verbose ) {
@@ -327,11 +342,7 @@ model
                     console.log();
                     console.log('Enums');
                     console.log('____________________________________________________________')
-                    profile.enums
-                        .split(",")
-                        .sort()
-                        .map(e => e.trim())
-                        .forEach(e => console.log("  " + e));
+                    output.formatOutputAsGrid( profile.enums, 3 )
                 }
 
                 if ( valueobjects || verbose ) {
@@ -339,11 +350,7 @@ model
                     console.log();
                     console.log('Value Objects');
                     console.log('____________________________________________________________')
-                    profile.valueObjects
-                        .split(",")
-                        .sort()
-                        .map(e => e.trim())
-                        .forEach(e => console.log("  " + e));
+                    output.formatOutputAsGrid( profile.valueObjects, 3 )
                 }
             }
             else
@@ -380,7 +387,6 @@ model
 
 });
 
-
 //------------------------------------------
 // show list of model categories -
 // for models that cross industries
@@ -410,11 +416,103 @@ model
 });
 
 //------------------------------------------
+// upload a model as a YAML file
+//------------------------------------------
+
+model
+.command('upload <model_name> <yaml_file>')
+.description('Upload a YAML domain model to Harbormaster.')
+.action(async (model_name, yaml_file) => {
+    try {
+        const result = await harbormaster.uploadModel(model_name, yaml_file);
+        if ( result.success == false )
+            console.error( result.errMessages );
+        else
+            console.log( "Model successfully uploaded." );
+    } catch (err) {
+        console.error("Model upload failed: " + (err.message || err));
+        process.exitCode = 1;
+    }
+});
+
+//------------------------------------------
+// validate a local model YAML file
+//------------------------------------------
+
+model
+.command('validate <yaml_file>')
+.description('Validate the contents of a YAML are well-formed for Harbormaster.')
+.action(async (yaml_file) => {
+    try {
+        const result = await harbormaster.validateModel(yaml_file);
+        if ( result.success == true )
+            console.log( yaml_file + " is valid." )
+        else
+            console.log( yaml_file + " is invalid.  Check structure and compare content with a valid domain model." );
+    } catch (err) {
+        console.error("Model verification failed: " + (err.message || err));
+        process.exitCode = 1;
+    }
+});
+
+//------------------------------------------
+// download a model as a YAML file
+//------------------------------------------
+
+model
+.command('download <model_name> <yaml_file>')
+.description('Download a domain model as a YAML file.')
+.action(async (model_name, yaml_file) => {
+    try {
+        const result = await harbormaster.downloadModel(model_name);
+
+        const filePath = path.join(process.cwd(), yaml_file);
+
+        fs.writeFileSync(filePath, result, 'utf8');
+
+        console.log("Domain model downloaded successfully.");
+        console.log("File: " + filePath);
+
+    } catch (err) {
+        console.error("Model download failed.  Check model name and spelling.");
+        process.exitCode = 1;
+    }
+});
+
+//------------------------------------------
+// delete a domain model
+//------------------------------------------
+
+model
+.command('delete model_name')
+.description('Delete a domain model.')
+.action(async (model_name, options, command) => {
+    try {
+        var confirm = await inquirer.confirmation(program.quiet);		// ask for confirmation;
+        if ( confirm.query == true ) {
+
+            const result = await harbormaster.deleteModel(model_name);
+            if (result.success == true)
+                console.log("Model deleted.")
+            else
+                console.log(result.errMessages);
+        }
+    }  catch (err) {
+        console.error(err.message || err);
+    }
+});
+
+//------------------------------------------
 // blueprint list - filter by a hint (keyword)
 //------------------------------------------
 const blueprint = program
     .command('blueprint')
     .description('Blueprint operations.');
+
+// -------------------------------------------------
+// always need authentication for system functions
+// -------------------------------------------------
+blueprint.hook('preAction', requireAuthentication);
 
 blueprint
 .command('list [hint]')
@@ -447,10 +545,9 @@ blueprint
 			    var techs = determineTechs( blueprints[index] );
 				rows.push(
 							[
-								blueprints[index].identity.id,
 								blueprints[index].identity.name,
 								blueprints[index].version,
-								blueprints[index].blueprintCategory ?? 'none',
+								blueprints[index].category ?? 'none',
 								blueprints[index].publisher.identity.name + '[' + blueprints[index].publisher.company + ',' + blueprints[index].publisher.title + ']',
 								techs,
 								blueprints[index].certificationLevel,
@@ -458,8 +555,8 @@ blueprint
 							] );
 			}
 				await output.paginatedTable({
-                    headers: ["Id", "Name", "Version", "Category", "Publisher", "Techs", "Cert Level", "Pattern"],
-                    colWidths: [8, 30, 10, 20, 50, 30, 20, 30],
+                    headers: ["Name", "Version", "Category", "Publisher", "Techs", "Cert Level", "Pattern"],
+                    colWidths: [30, 10, 20, 50, 30, 20, 30],
                     rows: rows,
                     pageSize: options.all ? rows.length : options.page
                 })
@@ -475,8 +572,8 @@ blueprint
 //------------------------------------------
 
 blueprint
+.command('profile <blueprint_name>')
 .description('Show detail about a specific blueprint.')
-.command('profile <id>')
 .option('--verbose', 'Display full detail about the blueprint.')
 .option('--output', 'Format for display. pretty|JSON.')
 .option('--publisher', 'Output the publisher of the blueprint.')
@@ -486,19 +583,24 @@ blueprint
 .option('--delivery_verify', 'Output the delivery verification results.')
 .option('--verify', 'Output the entire verification results.')
 .allowUnknownOption()
-.action(async function(id, options, command){
-	harbormaster.blueprintProfile(id)
+.action(async function(blueprint_name, options, command){
+	harbormaster.blueprintProfile(blueprint_name)
 		.then(async function(data) {
-			var profile                 = data.blueprint;
-            const debug                 = process.argv.includes("--debug");
-            const format                = determineValue( command._optionValues.output ?? undefined, 'output', 'json' );
+            if ( data == null ) {
+                console.log("No profile found for " + blueprint_name + ". Check the name and spelling.");
+                return;
+            }
+
+			var profile                             = data.blueprint;
+            const debug                             = process.argv.includes("--debug");
+            const format                            = determineValue( command._optionValues.output ?? undefined, 'output', 'json' );
             const verbose               = command._optionValues.verbose ?? false;
-            const publisher             = command._optionValues.publisher ?? false;
+            const publisher                 = command._optionValues.publisher ?? false;
             const blueprint_integrity   = command._optionValues.blueprint_integrity ?? false;
             const build_verify          = command._optionValues.build_verify ?? false;
             const runtime_verify        = command._optionValues.runtime_verify ?? false;
             const delivery_verify       = command._optionValues.delivery_verify ?? false;
-            const verify                = determineValue( command._optionValues.verify, 'quiet', false );
+            const verify                            = determineValue( command._optionValues.verify, 'quiet', false );
 
             if ( debug ) {
                 console.log();
@@ -522,7 +624,7 @@ blueprint
                 output.outputField("Summary", profile.summary);
                 output.outputField("Description", profile.description);
                 output.outputField("Prime Vendor", profile.primaryVendor);
-                output.outputField("Category", profile.blueprintCategory);
+                output.outputField("Category", profile.category);
                 output.outputField("Architecture", profile.architectureStyle);
                 output.outputField("Design Pattern", profile.designPattern);
                 output.outputField("Certification", profile.certificationLevel);
@@ -547,23 +649,23 @@ blueprint
                     output.outputField("# Blueprints", profile.publisher.stats.totalBlueprints);
                     output.outputField("# Systems", profile.publisher.stats.totalSystems);
                     output.outputField("# Generations", profile.publisher.stats.totalGenerations);
-
                 }
 
                 if ( blueprint_integrity || verbose || verify ) {
-                    output.outputVerification( "Blueprint Integrity", profile.certification.blueprintVerification );
+                    output.outputVerification( profile.certification.blueprintVerification );
                 }
 
                 if ( build_verify || verbose || verify ) {
-                    output.outputVerification( "Build Verification", profile.certification.buildVerification );
+                    output.outputVerification( profile.certification.preBuildVerification );
+                    output.outputVerification( profile.certification.buildVerification );
                 }
 
                 if ( runtime_verify || verbose || verify) {
-                    output.outputVerification( "Runtime Verification", profile.certification.runtimeVerification );
+                    output.outputVerification( profile.certification.runtimeVerification );
                 }
 
                 if ( delivery_verify || verbose || verify) {
-                    output.outputVerification( "Delivery Verification", profile.certification.deliveryVerification );
+                    output.outputVerification( profile.certification.deliveryVerification );
                 }
             }
             else // assume JSON
@@ -577,15 +679,15 @@ blueprint
 //------------------------------------------
 
 blueprint
-.command('inputs <id>')
+.command('inputs <blueprint_name>')
 .description('Available user input options, to include in a System-as-Code file to allow customization of a created system.')
-.action(function(id){
-	harbormaster.blueprintOptions(id)
+.action(function(blueprint_name){
+	harbormaster.blueprintOptions(blueprint_name)
 		.then(function(data){
-			//if ( program.quiet == 'true' )
+            if ( data != null )
 				output.outputConfiguration(data.systemInputOptions)
-			//else
-			//	console.log(data);
+			else
+				console.log("No inputs found for " + blueprint_name + ". Check the name and spelling.");
 	}).catch(err => console.log(err));
 });
 
@@ -598,6 +700,11 @@ const system = program
     .description('System operations including generation.');
 
 // -------------------------------------------------
+// always need authentication for system functions
+// -------------------------------------------------
+system.hook('preAction', requireAuthentication);
+
+// -------------------------------------------------
 // list of systems
 // -------------------------------------------------
 
@@ -608,10 +715,6 @@ system
 .option('--page [value], Page size with a default of 20.')
 .action(async function(options,command){
 
-    if ( harbormaster.authenticated() == false ) {
-        console.log('Feature is not available to anonymous users.')
-        return;
-    }
 
 	harbormaster.listSystems()
 	.then(async function(data) {
@@ -627,21 +730,21 @@ system
     						[
     						    systems[index].identity.id,
     							systems[index].identity.name,
-    							systems[index].description,
+    							systems[index].certificationIdentifier +  '[' + systems[index].certificationLevel + ']',
     							systems[index].blueprint.identity.name + '[' + systems[index].blueprint.certificationLevel + ']',
     							systems[index].model.identity.name + '[' + systems[index].model.category + (systems[index].model.modelVerification.status == 'PASSED' ? ', Certified' : '') + ']'
     						] );
     		}
             await output.paginatedTable({
-                headers: ["Id", "Name", "Description", "Blueprint", "Model"],
-                colWidths: [6, 30, 60, 30, 30],
+                headers: ["Id", "Name", "Certification", "Blueprint", "Model"],
+                colWidths: [10, 50, 60, 40, 40],
                 rows: rows,
                 pageSize: options.all ? rows.length : options.page
             })
 
 		}
 		else {
-    		console.log(systems);
+            console.log(JSON.stringify(systems, null, 2));
 		}
 
 	})
@@ -675,7 +778,7 @@ system
 	//var extendedResults = options.extended == undefined ? "false" : options.extended;
 
     // clear the console/screen
-    console.clear();
+    //console.clear();
 
     new Promise(function(resolve, reject) {
 
@@ -710,7 +813,22 @@ system
                 console.log( "_____________________________________");
                 console.log();
                 Object.entries(buildSummary).forEach(([key, value]) => {
-                    console.log(`    ${key.padEnd(20)} : ${value}`);
+
+                    if (key === "metaDataTags" && value && typeof value === "object") {
+
+                        Object.entries(value).forEach(([tag, tagData]) => {
+                            console.log(
+                                `    ${tag.padEnd(30)} : ${tagData.count}`
+                            );
+                        });
+
+                    } else {
+
+                        console.log(
+                            `    ${key.padEnd(30)} : ${value ?? ""}`
+                        );
+
+                    }
                 });
             }
 
@@ -720,8 +838,7 @@ system
 
 
 //------------------------------------------
-// delete system - only available to
-// non-anonymous users
+// view system certification
 //------------------------------------------
 
     system
@@ -732,13 +849,18 @@ system
         .action(async function(id, options, command){
 
             harbormaster.checkSystemCertification(id)
-                .then(function(data){
+                .then(function(data) {
 
                     const quiet     = determineValue( command._optionValues.quiet, 'quiet', false );
                     const format    = determineValue( command._optionValues.output ?? undefined, 'output', 'json' );
 
                     if ( quiet === true || quiet === 'true' )
                         return;
+
+                    if (data.success == false) {
+                        console.log( data.errMessages );
+                        return
+                    }
 
                     const cert = data;
 
@@ -753,7 +875,7 @@ system
                         }
                     }
                     else
-                        console.log(cert);
+                        console.log(JSON.stringify(cert, null, 2));
 
                 }).catch(err => console.log(err));
         });
@@ -764,27 +886,24 @@ system
 //------------------------------------------
 
     system
-        .command('delete <id>')
+        .command('delete <system_id>')
         .description('Delete a previously created system.')
         .option('--quiet', 'Suppress output.')
-        .action(async function(options, id){
-
-            if ( harbormaster.authenticated() == false ) {
-                console.log('Feature is not available to anonymous users.')
-                return;
-            }
+        .action(async function(system_id, options, command){
 
             var confirm = await inquirer.confirmation(program.quiet);		// ask for confirmation;
             if ( confirm.query == true ) {
-                harbormaster.deleteSystem(id)
+                harbormaster.deleteSystem(system_id)
                     .then(function(data){
-
                         const quiet     = determineValue( command._optionValues.quiet, 'quiet', false );
 
                         if ( quiet === true || quiet === 'true' )
                             return;
 
-                        console.log(data);
+                        if ( data.success == true )
+                            console.log( "System deleted." )
+                        else
+                            console.log( data.errMessages );
                     }).catch(err => console.log(err));
             }
         });
@@ -880,4 +999,43 @@ const technologies = blueprint.techStack.techStackComponents
     .join(", ");
 
     return technologies;
+}
+
+
+function requestAuthenticationConsent() {
+
+    return new Promise(function(resolve) {
+
+        const rl = readline.createInterface({
+            input: process.stdin,
+            output: process.stdout
+        });
+
+        console.log("\nYou are not currently authenticated with Harbormaster.");
+        console.log("This operation requires authentication using your GitHub account.\n");
+
+        rl.question("Would you like to authenticate now? (Y/n): ", function(answer) {
+
+            rl.close();
+
+            answer = answer.trim().toLowerCase();
+
+            resolve(answer === "" || answer === "y" || answer === "yes");
+        });
+    });
+}
+
+async function requireAuthentication() {
+
+    if (!harbormaster.authenticated()) {
+
+        const consent = await requestAuthenticationConsent();
+
+        if (!consent) {
+            console.log("Operation cancelled.");
+            process.exit(0);
+        }
+
+        await authentication.authenticateWithGitHub();
+    }
 }
