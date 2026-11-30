@@ -7,14 +7,23 @@ const harbormaster          = require('@system-as-code/sdk');
 const inquirer			    = require('../lib/inquire');
 var constants 			        = require("../lib/constants");
 var output 			    = require("../lib/output");
+// -------------------------------------------------
+// initialize defaults
+// -------------------------------------------------
 const Configstore 	= require('configstore');
-const conf 				= new Configstore(constants.HARBORMASTER);
+const conf = new Configstore('harbormaster', {
+    endpoint: "http://platform.harbormaster.net",
+    quiet: false,
+    output: "pretty"
+});
+
 const Table   	= require('cli-table')
 const { version }                   = require('../package.json');
 const fs                       = require("fs");
 const path                          = require("path");
 const { Command }                   = require('commander');
 const readline                 = require("readline");
+
 
 // -------------------------------------------------
 // Announce the CLI is in use
@@ -163,7 +172,7 @@ program
 
 program
 .command('logon')
-.description('Login if you have a token as a user of a Harbormaster instance.  Logging in is not necessary to use Harbormaster.' )
+.description('Login using GitHub authentication.' )
 .action(async function(token, hostUrl){
 
     if ( harbormaster.authenticated() == true ) {
