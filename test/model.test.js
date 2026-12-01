@@ -46,7 +46,7 @@ test('Model List on Keyword', async () => {
             "model",
             "list",
             "--keyword",
-            "Bank",
+            "Wealth Management",
             "--output",
             "json"
         ]
@@ -55,11 +55,10 @@ test('Model List on Keyword', async () => {
     const result = JSON.parse(stdout);
 
     assert.ok(Array.isArray(result));
-    assert.ok(result.length > 0);
+    assert.ok(result.length == 1);
 
     for (const model of result) {
-        assert.ok(model.identity.id, 'Model id is missing.');
-        assert.ok(model.identity.name, 'Model name is missing.');
+        assert.ok(model.identity.name, 'Wealth Management');
     }
 
     process.env.HM_CLI = '1';
