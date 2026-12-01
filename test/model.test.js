@@ -36,25 +36,56 @@ test('Model list', async () => {
     process.env.HM_CLI = '1';
 });
 
-test('Model list of categories', async () => {
+test('Model List on Keyword', async () => {
 
     process.env.HM_CLI = null;
     const { stdout } = await execFileAsync(
         'node',
-                [
-                    'bin/hm.js',
-                    "model",
-                    "categories"
-                ]
+        [
+            'bin/hm.js',
+            "model",
+            "list",
+            "--keyword",
+            "Bank",
+            "--output",
+            "json"
+        ]
     );
 
+    const result = JSON.parse(stdout);
 
-    assert.ok(stdout.length > 0, "List of model categories is empty.");
+    assert.ok(Array.isArray(result));
+    assert.ok(result.length > 0);
+
+    for (const model of result) {
+        assert.ok(model.identity.id, 'Model id is missing.');
+        assert.ok(model.identity.name, 'Model name is missing.');
+    }
 
     process.env.HM_CLI = '1';
 });
 
-test('Model list of industries', async () => {
+test('Model Categories', async () => {
+
+    process.env.HM_CLI = null;
+    const { stdout } = await execFileAsync(
+        'node',
+        [
+            'bin/hm.js',
+            "model",
+            "categories",
+            "--output",
+            "json"
+        ]
+    );
+
+
+    assert.ok(stdout.length > 0, "Model categories list is empty.");
+
+    process.env.HM_CLI = '1';
+});
+
+test('Model industries', async () => {
     process.env.HM_CLI = null;
     const { stdout } = await execFileAsync(
      'node',
@@ -65,8 +96,7 @@ test('Model list of industries', async () => {
         ]
     );
 
-
-    assert.ok(stdout.length > 0, "Model list is empty.");
+    assert.ok(stdout.length > 0, "Model industries list is empty.");
 
     process.env.HM_CLI = '1';
 });
