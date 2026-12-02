@@ -154,7 +154,7 @@ program
         		if ( err )
         		    console.log( err )
         		else {
-                    const user = result
+                    const user = result;
                     output.outputField( 'Id', user.login );
                     output.outputField( 'Email', user.notification_email );
                     output.outputField( "Platform", harbormaster.endpoint() )
